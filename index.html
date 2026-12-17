@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My To-Do</title>
+<meta name="claude:search" content="A simple to-do list with topics, priorities, due dates and remarks. Group multiple tasks under a topic, add, edit and tick them off, filter by today, all or done, and install it as a desktop app.">
+<!-- Task documents: collection data/users/me, fields {topic:string ("" means General), title, remarks:string, priority:"top"|"normal"|"low", due:"YYYY-MM-DD" or "", done:boolean, created:ms} -->
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{--bg:#eef2f6;--card:#fff;--ink:#172433;--mute:#5b6b7d;--line:#d3dce6;--accent:#1d5fd1;--top:#c2410c;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#111a25;--card:#1a2635;--ink:#e8eef5;--mute:#9dadbf;--line:#304156;--accent:#7aaaff;--top:#ff9a62;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#111a25;--card:#1a2635;--ink:#e8eef5;--mute:#9dadbf;--line:#304156;--accent:#7aaaff;--top:#ff9a62;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:620px;margin:auto;padding:20px 16px}
+h1{margin:0 0 12px;font-size:24px}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+form{display:flex;gap:8px;flex-wrap:wrap}
+#topic,#title,#remarks{flex:1 1 100%}
+li small.note{white-space:pre-line}
+textarea{resize:vertical}
+li.head{background:none;border:0;padding:16px 0 6px;font-weight:600;font-size:17px}
+li.head small{font-weight:400;font-size:13px}
+.primary,.tab[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--card)}
+nav{display:flex;gap:6px;margin:18px 0 10px}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;gap:10px;align-items:center;background:var(--card);border-bottom:1px solid var(--line);padding:10px 12px;border-left:4px solid transparent}
+li.top{border-left-color:var(--top)}
+li div{flex:1;min-width:0;overflow-wrap:anywhere}
+li small{display:block;color:var(--mute)}
+li small.late{color:var(--top);font-weight:600}
+li.done div{text-decoration:line-through;color:var(--mute)}
+li button{padding:4px 8px}
+li{flex-wrap:wrap}
+.share{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.share a{color:var(--accent)}
+input[type=checkbox]{width:18px;height:18px}
+#msg{color:var(--mute)}
+</style><script async src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script></head><body><main>
+<h1>My To-Do</h1>
+<form id="f">
+<input id="topic" list="topics" placeholder="Topic (for example, Monthly MIS)" aria-label="Topic" maxlength="80"><datalist id="topics"></datalist>
+<textarea id="title" rows="3" placeholder="Tasks, one per line" aria-label="Tasks, one per line" required></textarea>
+<textarea id="remarks" rows="2" placeholder="Remarks (optional)" aria-label="Remarks" maxlength="1000"></textarea>
+<select id="pri" aria-label="Priority"><option value="top">Top</option><option value="normal" selected>Normal</option><option value="low">Low</option></select>
+<input id="due" type="date" aria-label="Due date">
+<button class="primary" id="save">Add tasks</button>
+<button type="button" id="cancel" hidden>Cancel</button>
+</form>
+<nav><button class="tab" data-v="today">Today</button><button class="tab" data-v="all">All</button><button class="tab" data-v="done">Done</button></nav>
+<p id="msg" role="status">Loading your tasks…</p>
+<ul id="list"></ul>
+<p><button id="xl" hidden>Download Excel report</button> <button id="install" hidden>Install as desktop app</button></p>
+</main>
+<script>
+(()=>{const K='tasks',subs=[];
+const read=()=>JSON.parse(localStorage.getItem(K)||'{}');
+const emit=()=>{const m=read(),s={docs:Object.keys(m).map(id=>({id,data:()=>m[id]}))};subs.forEach(f=>f(s))};
+const change=async fn=>{const m=read();fn(m);localStorage.setItem(K,JSON.stringify(m));emit()};
+const col={doc:id=>({set:d=>change(m=>m[id]=d),update:d=>change(m=>{if(m[id])Object.assign(m[id],d)}),delete:()=>change(m=>delete m[id])}),
+onSnapshot:(f,err)=>{subs.push(f);try{emit()}catch(e){err(e)}}};
+const api={db:{collection:()=>col},user:{id:async()=>'me'},downloads:{save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;a.click()}}};
+window.claude={use:async n=>api[n]||null};
+addEventListener('storage',emit);
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();const b=document.getElementById('install');b.textContent='Install app';b.hidden=false;b.onclick=()=>{e.prompt();b.hidden=true}});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+})();
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const keep=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let col,tasks=load('backup',[]),outbox=load('outbox',[]),view='all',editing=null;
+let sharing=null;
+const dmy=d=>d?d.split('-').reverse().join('-'):'';
+const label={top:'Top',normal:'Normal',low:'Low'};
+const status=x=>x.done?'Done':x.due&&x.due<today()?'Overdue':'Pending';
+function sharePanel(x){
+  const text=['Task: '+x.title,'Topic: '+(x.topic||'General'),'Priority: '+label[x.priority],x.due&&'Due: '+dmy(x.due),'Status: '+status(x),x.remarks&&'Remarks: '+x.remarks].filter(Boolean).join('\n');
+  const p=el('span','',{className:'share'}),q=encodeURIComponent(text);
+  const copy=el('button','Copy text',{onclick:async()=>{try{await navigator.clipboard.writeText(text);copy.textContent='Copied'}catch{p.append(el('textarea',text,{rows:6,readOnly:true}))}}});
+  p.append(copy,el('a','WhatsApp',{href:'https://wa.me/?text='+q,target:'_blank',rel:'noopener'}),el('a','Email',{href:'mailto:?subject='+encodeURIComponent('Task: '+x.title)+'&body='+q,target:'_blank'}));
+  return p;
+}
+async function report(dl){
+  if(!window.ExcelJS){say('The Excel tool did not load. Check your connection and reopen the app.');return}
+  const rows=merged().sort((a,b)=>(a.topic||'General').localeCompare(b.topic||'General')||a.done-b.done||a.created-b.created);
+  const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('To-Do report',{views:[{state:'frozen',ySplit:4}],pageSetup:{orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:'4:4'}});
+  ws.columns=[7,22,45,11,13,11,40].map(width=>({width}));
+  const count=s=>rows.filter(x=>status(x)===s).length;
+  [['To-Do task report'],['Generated on '+dmy(today())],['Total: '+rows.length+'    Done: '+count('Done')+'    Pending: '+count('Pending')+'    Overdue: '+count('Overdue')]].forEach((v,i)=>{ws.addRow(v);ws.mergeCells(i+1,1,i+1,7)});
+  ws.getCell('A1').font={bold:true,size:16,color:{argb:'FF1F3A5F'}};
+  ws.addRow(['S.No','Topic','Task','Priority','Due date','Status','Remarks']);
+  rows.forEach((x,i)=>ws.addRow([i+1,x.topic||'General',x.title,label[x.priority],x.due?new Date(x.due+'T00:00:00Z'):'',status(x),x.remarks||'']));
+  const side={style:'thin',color:{argb:'FFB8C4D2'}};
+  for(let r=4;r<=rows.length+4;r++)for(let c=1;c<=7;c++){
+    const cell=ws.getCell(r,c);
+    cell.border={top:side,left:side,bottom:side,right:side};
+    cell.alignment={vertical:'top',wrapText:true,horizontal:[1,4,5,6].includes(c)?'center':'left'};
+    if(r===4){cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF1F3A5F'}}}
+    else if(c===5)cell.numFmt='dd-mm-yyyy';
+    else if(c===6)cell.font={bold:true,color:{argb:{Done:'FF15803D',Overdue:'FFB91C1C',Pending:'FFB45309'}[cell.value]}};
+  }
+  ws.autoFilter={from:'A4',to:{row:rows.length+4,column:7}};
+  try{await dl.save({filename:'todo-report-'+today()+'.xlsx',data:new Blob([await wb.xlsx.writeBuffer()])})}
+  catch{say('The report was not saved. Click the button to try again.')}
+}
+const busy=new Set(),fields=['topic','title','remarks','pri','due'];
+const draft=()=>keep('draft',{editing,v:fields.map(f=>$(f).value)});
+const merged=()=>{const m=new Map(tasks.map(x=>[x.id,x]));outbox.forEach(p=>m.set(p.id,{done:false,...m.get(p.id),...p.data,id:p.id,pending:true}));return [...m.values()]};
+function flush(){
+  if(!col)return;
+  outbox.filter(p=>!busy.has(p.id)).forEach(async p=>{
+    busy.add(p.id);
+    try{const ref=col.doc(p.id);await(p.edit?ref.update(p.data):ref.set(p.data));outbox=outbox.filter(q=>q!==p);keep('outbox',outbox);render()}
+    catch{say('Not saved yet. Your task is kept here and will be retried.')}
+    busy.delete(p.id)});
+}
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const rank={top:0,normal:1,low:2};
+const say=t=>$('msg').textContent=t;
+const fail=()=>say('That change was not saved. Check your connection and try again.');
+function el(tag,text,props){const e=document.createElement(tag);e.textContent=text;return Object.assign(e,props)}
+function reset(){editing=null;$('f').reset();$('save').textContent='Add tasks';$('cancel').hidden=true;draft()}
+function render(){
+  document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view));
+  const t=today();
+  const items=merged();
+  const shown=items.filter(x=>view==='done'?x.done:!x.done&&(view==='all'||(x.due&&x.due<=t)))
+    .sort((a,b)=>(rank[a.priority]??1)-(rank[b.priority]??1)||(a.due||'9999').localeCompare(b.due||'9999')||a.created-b.created);
+  const name=x=>x.topic||'General',groups=new Map();
+  shown.forEach(x=>{if(!groups.has(name(x)))groups.set(name(x),[]);groups.get(name(x)).push(x)});
+  $('topics').replaceChildren(...[...new Set(items.map(x=>x.topic).filter(Boolean))].map(v=>el('option','',{value:v})));
+  const row=x=>{
+    const li=el('li','',{className:(x.priority==='top'?'top ':'')+(x.done?'done':'')});
+    const box=el('input','',{type:'checkbox',checked:!!x.done,disabled:!col||!!x.pending,ariaLabel:'Done: '+x.title,onchange:()=>col.doc(x.id).update({done:box.checked}).catch(fail)});
+    const body=el('div',x.title);
+    const late=!x.done&&x.due&&x.due<t;
+    const info=[x.pending?'Not saved online yet':'',x.priority==='top'?'Top priority':x.priority==='low'?'Low priority':'',x.due?(late?'Overdue: ':'Due ')+x.due.split('-').reverse().join('-'):''].filter(Boolean).join(', ');
+    body.append(el('small',info,{className:late?'late':''}));
+    if(x.remarks)body.append(el('small','Remarks: '+x.remarks,{className:'note'}));
+    const edit=el('button','Edit',{disabled:!!x.pending,onclick:()=>{editing=x.id;$('topic').value=x.topic||'';$('title').value=x.title;$('remarks').value=x.remarks||'';$('pri').value=x.priority;$('due').value=x.due||'';$('save').textContent='Save task';$('cancel').hidden=false;draft();$('title').focus()}});
+    const del=el('button','Delete',{onclick:()=>{
+      if(del.textContent==='Delete'){del.textContent='Confirm delete';return}
+      if(editing===x.id)reset();
+      if(!col){say('Connect to delete this task.');return}
+      col.doc(x.id).delete().then(()=>{outbox=outbox.filter(p=>p.id!==x.id);keep('outbox',outbox);render()},fail)}});
+    const share=el('button','Share',{onclick:()=>{sharing=sharing===x.id?null:x.id;render()}});
+    if(sharing===x.id)body.append(sharePanel(x));
+    li.append(box,body,share,edit,del);return li};
+  $('list').replaceChildren(...[...groups].flatMap(([g,items])=>{
+    const all=items.filter(x=>name(x)===g);
+    const head=el('li','',{className:'head'}),label=el('div',g);
+    label.append(el('small',all.filter(x=>x.done).length+' of '+all.length+' done'));
+    head.append(label,el('button','Add to topic',{onclick:()=>{reset();$('topic').value=g==='General'?'':g;$('title').focus()}}));
+    return [head,...items.map(row)]}));
+  say(shown.length?'':view==='done'?'No finished tasks yet.':view==='today'?'Nothing due today or overdue.':'No tasks yet. Type one above to start.');
+}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{view=b.dataset.v;render()});
+$('cancel').onclick=reset;
+$('f').onsubmit=async e=>{
+  e.preventDefault();
+  let lines=$('title').value.split('\n').map(s=>s.trim().slice(0,300)).filter(Boolean);
+  if(!lines.length)return;
+  const data={topic:$('topic').value.trim(),remarks:$('remarks').value.trim(),priority:$('pri').value,due:$('due').value};
+  const id=editing,now=Date.now();if(id)lines=[lines.join(' ')];
+  lines.forEach((title,i)=>outbox.push(id?{id,edit:true,data:{...data,title}}:{id:crypto.randomUUID(),data:{...data,title,done:false,created:now+i}}));
+  keep('outbox',outbox);reset();render();flush();
+};
+$('f').oninput=draft;
+const saved=load('draft',null);
+if(saved){fields.forEach((f,i)=>$(f).value=saved.v[i]);editing=saved.editing;if(editing){$('save').textContent='Save task';$('cancel').hidden=false}}
+if(tasks.length||outbox.length)render();
+addEventListener('online',flush);setInterval(flush,20000);
+(async()=>{
+  if(!window.claude){say('Open this page in Claude to use it.');return}
+  claude.use('downloads').then(dl=>{if(dl){$('xl').hidden=false;$('xl').onclick=()=>report(dl)}});
+  claude.use('desktop').then(async d=>{
+    if(!d)return;
+    if(d.globalShortcut)d.globalShortcut.register('CommandOrControl+Shift+L',()=>{d.window.show();$('title').focus()}).catch(()=>{});
+    if(await d.install?.state()==='available'){$('install').hidden=false;$('install').onclick=async()=>{if(await d.install.request()==='installed')$('install').hidden=true}}
+  });
+  const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
+  const uid=user&&await user.id();
+  if(!db||!uid){say('Sign in to Claude to load your tasks.');return}
+  col=db.collection('data/users/'+uid);
+  col.onSnapshot(s=>{if(s.metadata?.fromCache&&!s.docs.length)return;tasks=s.docs.map(d=>({...d.data(),id:d.id}));keep('backup',tasks);render();flush()},()=>say('Could not load tasks. Reopen the app to try again.'));
+})();
+</script></body></html>
